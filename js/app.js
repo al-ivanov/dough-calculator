@@ -5,7 +5,9 @@ import {
   formatClock,
   pauseFerment,
   proofRemaining,
+  BAKE_MAX_MINUTES,
   OVEN_MARKS,
+  clampBakeMinutes,
   ovenAlertTimes,
   resetFerment,
   sanitizeTimers,
@@ -463,6 +465,11 @@ const ovenClock = document.getElementById("oven-clock");
 const ovenStatus = document.getElementById("oven-status");
 const ovenStart = document.getElementById("oven-start");
 const ovenPause = document.getElementById("oven-pause");
+const bakeHours = document.getElementById("bake-hours");
+const bakeMinutesInput = document.getElementById("bake-minutes");
+const bakeClock = document.getElementById("bake-clock");
+const bakeStatus = document.getElementById("bake-status");
+const bakeStart = document.getElementById("bake-start");
 
 let timers = loadTimers();
 
@@ -518,6 +525,44 @@ function renderTimers() {
   ovenStatus.textContent = ovenStatusText(timers.oven, ovenElapsed);
   ovenStart.disabled = timers.oven.running;
   ovenPause.disabled = !timers.oven.running;
+
+  const bakeRemaining = proofRemaining(timers.bake.endsAt, now);
+  const bakeRunning = bakeRemaining != null && bakeRemaining > 0;
+  bakeClock.classList.toggle("is-done", bakeRemaining === 0);
+  if (bakeRemaining == null) {
+    bakeClock.textContent = formatClock(timers.bake.minutes * 60 * 1000);
+    bakeStatus.textContent = "";
+  } else if (bakeRemaining === 0) {
+    bakeClock.textContent = "Пицца готова";
+    bakeStatus.textContent = timers.bake.notify === "failed" ? "Уведомление не запланировано." : "";
+  } else {
+    bakeClock.textContent = formatClock(bakeRemaining);
+    bakeStatus.textContent =
+      timers.bake.notify === "scheduled"
+        ? "Уведомление придёт, когда время выйдет."
+        : timers.bake.notify === "failed"
+          ? "Уведомление не запланировано."
+          : "";
+  }
+  if (document.activeElement !== bakeHours) bakeHours.value = String(Math.floor(timers.bake.minutes / 60));
+  if (document.activeElement !== bakeMinutesInput) bakeMinutesInput.value = String(timers.bake.minutes % 60);
+  bakeHours.disabled = bakeRunning;
+  bakeMinutesInput.disabled = bakeRunning;
+  bakeStart.disabled = timers.bake.minutes < 1;
+}
+
+function rememberBakeDuration() {
+  if (timers.bake.endsAt != null && proofRemaining(timers.bake.endsAt, Date.now()) > 0) return;
+  let hours = Math.round(Number(bakeHours.value));
+  let minutes = Math.round(Number(bakeMinutesInput.value));
+  if (!Number.isFinite(hours)) hours = 0;
+  if (!Number.isFinite(minutes)) minutes = 0;
+  hours = Math.min(5, Math.max(0, hours));
+  minutes = Math.min(59, Math.max(0, minutes));
+  if (hours * 60 + minutes > BAKE_MAX_MINUTES) minutes = 0;
+  timers.bake.minutes = clampBakeMinutes(hours * 60 + minutes);
+  saveTimers();
+  renderTimers();
 }
 
 function ovenStatusText(timer, elapsed) {
@@ -698,6 +743,40 @@ function setupTimers() {
     stopOvenNotifications();
     saveTimers();
     renderTimers();
+  });
+
+  bakeHours.addEventListener("change", rememberBakeDuration);
+  bakeMinutesInput.addEventListener("change", rememberBakeDuration);
+  bakeStart.addEventListener("click", () => {
+    rememberBakeDuration();
+    if (timers.bake.minutes < 1) return;
+    timers.bake.endsAt = Date.now() + timers.bake.minutes * 60 * 1000;
+    timers.bake.notify = "off";
+    saveTimers();
+    renderTimers();
+    const endsAt = timers.bake.endsAt;
+    scheduleNotification(endsAt, "bake")
+      .then(() => {
+        if (timers.bake.endsAt !== endsAt) return;
+        timers.bake.notify = "scheduled";
+        saveTimers();
+        renderTimers();
+      })
+      .catch(() => {
+        if (timers.bake.endsAt !== endsAt) return;
+        timers.bake.notify = "failed";
+        saveTimers();
+        renderTimers();
+      });
+  });
+  document.getElementById("bake-reset").addEventListener("click", () => {
+    timers.bake.endsAt = null;
+    timers.bake.notify = "off";
+    saveTimers();
+    renderTimers();
+    cancelNotification("bake").catch(() => {
+      // The countdown is already cleared on this phone.
+    });
   });
 
   renderTimers();

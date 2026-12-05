@@ -6,7 +6,16 @@ export function defaultTimers() {
     proof: { hours: 2, endsAt: null, notify: "off" },
     ferment: { accumulatedMs: 0, startedAt: null, running: false },
     oven: { accumulatedMs: 0, startedAt: null, running: false, notify: "off" },
+    bake: { minutes: 8, endsAt: null, notify: "off" },
   };
+}
+
+export const BAKE_MAX_MINUTES = 5 * 60;
+
+export function clampBakeMinutes(value) {
+  const minutes = Math.round(Number(value));
+  if (!Number.isFinite(minutes)) return 8;
+  return Math.min(BAKE_MAX_MINUTES, Math.max(0, minutes));
 }
 
 export const OVEN_MARKS = [
@@ -109,6 +118,8 @@ export function sanitizeTimers(raw) {
   const endsAt = Number.isFinite(raw?.proof?.endsAt) ? raw.proof.endsAt : null;
   const notify = raw?.proof?.notify === "scheduled" || raw?.proof?.notify === "failed" ? raw.proof.notify : "off";
   const ovenNotify = raw?.oven?.notify === "scheduled" || raw?.oven?.notify === "failed" ? raw.oven.notify : "off";
+  const bakeNotify = raw?.bake?.notify === "scheduled" || raw?.bake?.notify === "failed" ? raw.bake.notify : "off";
+  const bakeEndsAt = Number.isFinite(raw?.bake?.endsAt) ? raw.bake.endsAt : null;
   return {
     secret: isDeviceSecret(raw?.secret) ? raw.secret : createDeviceSecret(),
     keepAwake: raw?.keepAwake === true,
@@ -116,5 +127,10 @@ export function sanitizeTimers(raw) {
     proof: { hours, endsAt, notify },
     ferment: stopwatch(raw?.ferment),
     oven: { ...stopwatch(raw?.oven), notify: ovenNotify },
+    bake: {
+      minutes: raw?.bake && "minutes" in raw.bake ? clampBakeMinutes(raw.bake.minutes) : 8,
+      endsAt: bakeEndsAt,
+      notify: bakeNotify,
+    },
   };
 }

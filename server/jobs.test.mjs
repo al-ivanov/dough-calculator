@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_PUSH_FAILURES, cancelJob, dueJobs, recordFailure, scheduleJob } from "./jobs.js";
+import { MAX_PUSH_FAILURES, cancelJob, dueJobs, isNotificationId, recordFailure, scheduleJob } from "./jobs.js";
 
 const secret = "a".repeat(43);
 const other = "b".repeat(43);
@@ -34,6 +34,19 @@ test("cancel removes only that subscription", () => {
   const jobs = accept(accept([], first, 100), second, 300);
   const left = cancelJob(jobs, first.endpoint, secret);
   assert.deepEqual(left.map((job) => job.subscription.endpoint), [second.endpoint]);
+});
+
+test("the bake reminder is its own notification", () => {
+  assert.equal(isNotificationId("bake"), true);
+  const jobs = scheduleJob(accept([], first, 100), first, 500, secret, "bake").jobs;
+  assert.deepEqual(
+    jobs.map((job) => job.id),
+    ["proof", "bake"],
+  );
+  assert.deepEqual(
+    cancelJob(jobs, first.endpoint, secret, "bake").map((job) => job.id),
+    ["proof"],
+  );
 });
 
 test("one phone can keep the proof reminder and both oven reminders", () => {

@@ -9,6 +9,7 @@ import {
   proofRemaining,
   resetFerment,
   isDeviceSecret,
+  clampBakeMinutes,
   ovenAlertTimes,
   sanitizeTimers,
   startFerment,
@@ -82,6 +83,16 @@ test("oven alerts follow the running stopwatch", () => {
   );
   assert.equal(ovenAlertTimes(later, 9_000)[0].endsAt, 9_000 + 10 * 60 * 1000);
   assert.deepEqual(ovenAlertTimes({ ...started, running: false, startedAt: null }, 9_000), []);
+});
+
+test("bake time is at most five hours", () => {
+  assert.equal(clampBakeMinutes(8), 8);
+  assert.equal(clampBakeMinutes(0), 0);
+  assert.equal(clampBakeMinutes(12.6), 13);
+  assert.equal(clampBakeMinutes(999), 300);
+  assert.equal(clampBakeMinutes("nope"), 8);
+  assert.equal(sanitizeTimers({ bake: { minutes: 12, endsAt: 40, notify: "scheduled" } }).bake.minutes, 12);
+  assert.equal(sanitizeTimers(null).bake.minutes, 8);
 });
 
 test("sanitize keeps the oven stopwatch", () => {

@@ -279,6 +279,27 @@
                   <button type="button" id="oven-reset">Сброс</button>
                 </div>
               </article>
+
+              <article class="card" aria-labelledby="bake-title">
+                <h2 id="bake-title">Выпечка</h2>
+                <p class="timer-note">Любое время до 5 часов. Когда оно выйдет, придёт уведомление.</p>
+                <div class="duration" role="group" aria-label="Сколько печь">
+                  <label>
+                    <input id="bake-hours" type="number" inputmode="numeric" min="0" max="5" step="1" value="0" aria-label="Часы">
+                    <span>часы</span>
+                  </label>
+                  <label>
+                    <input id="bake-minutes" type="number" inputmode="numeric" min="0" max="59" step="1" value="8" aria-label="Минуты">
+                    <span>минуты</span>
+                  </label>
+                </div>
+                <p class="timer-clock" id="bake-clock" role="timer">00:08:00</p>
+                <p class="timer-status" id="bake-status" aria-live="polite"></p>
+                <div class="actions">
+                  <button type="button" id="bake-start">Старт</button>
+                  <button type="button" id="bake-reset">Сбросить</button>
+                </div>
+              </article>
             </div>
           </section>
         </div>
