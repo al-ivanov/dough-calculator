@@ -1,4 +1,4 @@
-const CACHE = "testo-v5";
+const CACHE = "testo-v7";
 
 const ASSETS = [
   "./",

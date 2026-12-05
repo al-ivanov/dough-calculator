@@ -55,7 +55,7 @@ const decimalFormat = new Intl.NumberFormat("ru-RU", {
 const diameterInput = document.getElementById("diameter");
 const countInput = document.getElementById("count");
 const glutenInput = document.getElementById("gluten");
-const chips = [...document.querySelectorAll(".chips button")];
+const chips = [...document.querySelectorAll("#diameter-chips button")];
 const thicknessInputs = [...document.querySelectorAll('input[name="thickness"]')];
 const stepsToggle = document.getElementById("steps-toggle");
 const stepsWrap = document.getElementById("steps-wrap");
@@ -632,7 +632,7 @@ function setupWakeLock() {
       sentinel = await navigator.wakeLock.request("screen");
       sentinel.addEventListener("release", () => {
         sentinel = null;
-        if (releasedByUser) return;
+        if (releasedByUser || document.visibilityState === "hidden") return;
         rememberAwake(false);
       });
       note.textContent = idleNote;
@@ -687,10 +687,10 @@ function setupWakeLock() {
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible" || !timers.restoreWakeLock) return;
-    timers.keepAwake = true;
+    if (document.visibilityState !== "visible") return;
+    if (timers.restoreWakeLock && !timers.keepAwake) rememberAwake(true);
+    if (!timers.keepAwake) return;
     acquire(false).then(() => {
-      rememberAwake(Boolean(sentinel));
       if (sentinel) note.textContent = idleNote;
     });
   });
@@ -698,5 +698,93 @@ function setupWakeLock() {
   if (timers.keepAwake) acquire(false);
 }
 
+const TABS = ["info", "timers", "settings"];
+const TAB_KEY = "testo-tab-v1";
+
+function tabNameFromLocation() {
+  const hash = location.hash.replace("#", "");
+  if (TABS.includes(hash)) return hash;
+  try {
+    const stored = localStorage.getItem(TAB_KEY);
+    if (TABS.includes(stored)) return stored;
+  } catch {
+    // The first tab stays selected if storage is blocked.
+  }
+  return "info";
+}
+
+function applyTab(name) {
+  const tab = TABS.includes(name) ? name : "info";
+  for (const button of document.querySelectorAll(".dock [role='tab']")) {
+    const selected = button.dataset.tab === tab;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
+  for (const panel of document.querySelectorAll("[data-panel]")) {
+    panel.hidden = panel.dataset.panel !== tab;
+  }
+  try {
+    localStorage.setItem(TAB_KEY, tab);
+  } catch {
+    // The selected tab still changes for this visit.
+  }
+  return tab;
+}
+
+function setupTabs() {
+  const initial = applyTab(tabNameFromLocation());
+  if (location.hash !== `#${initial}`) history.replaceState(null, "", `#${initial}`);
+  document.querySelector(".dock").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-tab]");
+    if (!button) return;
+    const tab = applyTab(button.dataset.tab);
+    if (location.hash !== `#${tab}`) history.pushState(null, "", `#${tab}`);
+  });
+  window.addEventListener("popstate", () => applyTab(tabNameFromLocation()));
+}
+
+const THEME_KEY = "testo-theme-v1";
+const THEMES = ["dark", "light", "auto"];
+
+function storedTheme() {
+  try {
+    const value = localStorage.getItem(THEME_KEY);
+    if (THEMES.includes(value)) return value;
+  } catch {
+    // Automatic follows the system when storage is blocked.
+  }
+  return "auto";
+}
+
+function applyTheme(theme) {
+  const next = THEMES.includes(theme) ? theme : "auto";
+  document.documentElement.dataset.theme = next;
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const dark = next === "dark" || (next === "auto" && systemDark);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", dark ? "#0e0c0a" : "#241c16");
+  for (const input of document.querySelectorAll('#theme-options input[name="theme"]')) {
+    input.checked = input.value === next;
+  }
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch {
+    // The chosen theme still applies until the page is closed.
+  }
+}
+
+function setupTheme() {
+  applyTheme(document.documentElement.dataset.theme || storedTheme());
+  document.getElementById("theme-options").addEventListener("change", (event) => {
+    if (event.target.name !== "theme") return;
+    applyTheme(event.target.value);
+  });
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (document.documentElement.dataset.theme === "auto") applyTheme("auto");
+  });
+}
+
 setupTimers();
 setupWakeLock();
+setupTabs();
+setupTheme();
