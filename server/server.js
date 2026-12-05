@@ -3,7 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import webpush from "web-push";
-import { cancelJob, dueJobs, recordFailure, scheduleJob } from "./jobs.js";
+import { NOTIFICATIONS, cancelJob, dueJobs, isNotificationId, notificationId, recordFailure, scheduleJob } from "./jobs.js";
 import { isDeviceSecret, isPushEndpoint, isSchedulableTime, isValidSubscription } from "./push.js";
 import { createRateLimit } from "./rate-limit.js";
 
@@ -116,12 +116,14 @@ async function dispatchDue() {
   const ready = dueJobs(jobs, now);
   if (ready.length === 0) return;
 
-  const sentEndpoints = new Set();
-  const failedEndpoints = new Set();
+  const sent = new Set();
+  const failed = new Set();
   for (const job of ready) {
     const endpoint = job.subscription.endpoint;
-    if (!isPushEndpoint(endpoint)) {
-      sentEndpoints.add(endpoint);
+    const id = notificationId(job);
+    const key = `${endpoint}\n${id}`;
+    if (!isPushEndpoint(endpoint) || !isNotificationId(id)) {
+      sent.add(key);
       continue;
     }
     try {
@@ -129,24 +131,27 @@ async function dispatchDue() {
         job.subscription,
         JSON.stringify({
           title: "Тесто",
-          body: "Расстойка закончилась. Тесто можно убирать в холодильник.",
+          body: NOTIFICATIONS[id],
         }),
       );
-      sentEndpoints.add(endpoint);
+      sent.add(key);
     } catch (error) {
       const status = error.statusCode;
       if (status === 404 || status === 410) {
-        sentEndpoints.add(endpoint);
+        sent.add(key);
       } else {
-        failedEndpoints.add(endpoint);
+        failed.add(key);
         console.error("push failed", status || error.message);
       }
     }
   }
 
-  if (sentEndpoints.size === 0 && failedEndpoints.size === 0) return;
-  let remaining = loadJobs().filter((job) => !sentEndpoints.has(job.subscription.endpoint));
-  for (const endpoint of failedEndpoints) remaining = recordFailure(remaining, endpoint);
+  if (sent.size === 0 && failed.size === 0) return;
+  let remaining = loadJobs().filter((job) => !sent.has(`${job.subscription.endpoint}\n${notificationId(job)}`));
+  for (const key of failed) {
+    const splitAt = key.indexOf("\n");
+    remaining = recordFailure(remaining, key.slice(0, splitAt), key.slice(splitAt + 1));
+  }
   saveJobs(remaining);
 }
 
@@ -200,11 +205,17 @@ const server = http.createServer(async (request, response) => {
     try {
       const body = await readBody(request);
       const endsAt = Number(body?.endsAt);
-      if (!isValidSubscription(body?.subscription) || !isDeviceSecret(body?.secret) || !isSchedulableTime(endsAt, Date.now())) {
+      const id = body?.id == null ? "proof" : body.id;
+      if (
+        !isValidSubscription(body?.subscription) ||
+        !isDeviceSecret(body?.secret) ||
+        !isNotificationId(id) ||
+        !isSchedulableTime(endsAt, Date.now())
+      ) {
         reply(response, 400, "Bad request", { "content-type": "text/plain; charset=utf-8" });
         return;
       }
-      const result = scheduleJob(loadJobs(), body.subscription, endsAt, body.secret);
+      const result = scheduleJob(loadJobs(), body.subscription, endsAt, body.secret, id);
       if (!result.ok) {
         const status = result.reason === "full" ? 429 : 403;
         reply(response, status, result.reason === "full" ? "Too many requests" : "Forbidden", {
@@ -229,11 +240,12 @@ const server = http.createServer(async (request, response) => {
     try {
       const body = await readBody(request);
       const endpoint = body?.endpoint || body?.subscription?.endpoint;
-      if (!isPushEndpoint(endpoint) || !isDeviceSecret(body?.secret)) {
+      const id = body?.id == null ? undefined : body.id;
+      if (!isPushEndpoint(endpoint) || !isDeviceSecret(body?.secret) || (id != null && !isNotificationId(id))) {
         reply(response, 400, "Bad request", { "content-type": "text/plain; charset=utf-8" });
         return;
       }
-      saveJobs(cancelJob(loadJobs(), endpoint, body.secret));
+      saveJobs(cancelJob(loadJobs(), endpoint, body.secret, id));
       reply(response, 204);
     } catch {
       reply(response, 400, "Bad request", { "content-type": "text/plain; charset=utf-8" });

@@ -5,6 +5,8 @@ import {
   formatClock,
   pauseFerment,
   proofRemaining,
+  OVEN_MARKS,
+  ovenAlertTimes,
   resetFerment,
   sanitizeTimers,
   splitElapsed,
@@ -457,6 +459,10 @@ const fermentHms = document.getElementById("ferment-hms");
 const proofHourButtons = [...document.querySelectorAll("#proof-hours button")];
 const fermentStart = document.getElementById("ferment-start");
 const fermentPause = document.getElementById("ferment-pause");
+const ovenClock = document.getElementById("oven-clock");
+const ovenStatus = document.getElementById("oven-status");
+const ovenStart = document.getElementById("oven-start");
+const ovenPause = document.getElementById("oven-pause");
 
 let timers = loadTimers();
 
@@ -505,6 +511,22 @@ function renderTimers() {
   fermentHms.textContent = elapsed.clock;
   fermentStart.disabled = timers.ferment.running;
   fermentPause.disabled = !timers.ferment.running;
+
+  const ovenElapsed = fermentElapsed(timers.oven, now);
+  ovenClock.textContent = formatClock(ovenElapsed);
+  ovenClock.classList.toggle("is-done", timers.oven.running && ovenElapsed >= OVEN_MARKS[0].at);
+  ovenStatus.textContent = ovenStatusText(timers.oven, ovenElapsed);
+  ovenStart.disabled = timers.oven.running;
+  ovenPause.disabled = !timers.oven.running;
+}
+
+function ovenStatusText(timer, elapsed) {
+  if (!timer.running) return "";
+  if (elapsed >= OVEN_MARKS[1].at) return "Духовка греется больше часа.";
+  if (timer.notify === "failed") return "Уведомления не запланированы.";
+  if (timer.notify !== "scheduled") return "";
+  if (elapsed >= OVEN_MARKS[0].at) return "Уведомление придёт, когда пройдёт час.";
+  return "Уведомления придут через 45 минут и через час.";
 }
 
 function urlBase64ToUint8Array(value) {
@@ -546,24 +568,59 @@ async function subscribeForPush() {
   });
 }
 
-async function scheduleNotification(endsAt) {
+async function scheduleNotification(endsAt, id) {
   const subscription = await subscribeForPush();
   const response = await fetch("./api/schedule", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ subscription, endsAt, secret: timers.secret }),
+    body: JSON.stringify({ subscription, endsAt, secret: timers.secret, id }),
   });
   if (!response.ok) throw new Error("schedule");
 }
 
-async function cancelNotification() {
+async function cancelNotification(id) {
   const subscription = await currentSubscription();
   if (!subscription) return;
   await fetch("./api/cancel", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ endpoint: subscription.endpoint, secret: timers.secret }),
+    body: JSON.stringify({ endpoint: subscription.endpoint, secret: timers.secret, id }),
   });
+}
+
+let ovenSync = 0;
+
+async function syncOvenNotifications(timer) {
+  const generation = ++ovenSync;
+  const marks = ovenAlertTimes(timer, Date.now());
+  try {
+    for (const mark of OVEN_MARKS) {
+      if (generation !== ovenSync) return;
+      await cancelNotification(mark.id);
+    }
+    for (const mark of marks) {
+      if (generation !== ovenSync) return;
+      await scheduleNotification(mark.endsAt, mark.id);
+    }
+    if (generation !== ovenSync) {
+      for (const mark of OVEN_MARKS) cancelNotification(mark.id).catch(() => {});
+      return;
+    }
+    timers.oven.notify = marks.length === 0 ? "off" : "scheduled";
+  } catch {
+    if (generation !== ovenSync) return;
+    timers.oven.notify = "failed";
+  }
+  saveTimers();
+  renderTimers();
+}
+
+function stopOvenNotifications() {
+  ovenSync += 1;
+  timers.oven.notify = "off";
+  for (const mark of OVEN_MARKS) {
+    cancelNotification(mark.id).catch(() => {});
+  }
 }
 
 function setupTimers() {
@@ -583,7 +640,7 @@ function setupTimers() {
     saveTimers();
     renderTimers();
     const endsAt = timers.proof.endsAt;
-    scheduleNotification(endsAt)
+    scheduleNotification(endsAt, "proof")
       .then(() => {
         if (timers.proof.endsAt !== endsAt) return;
         timers.proof.notify = "scheduled";
@@ -603,7 +660,7 @@ function setupTimers() {
     timers.proof.notify = "off";
     saveTimers();
     renderTimers();
-    cancelNotification().catch(() => {
+    cancelNotification("proof").catch(() => {
       // The countdown is already cleared on this phone.
     });
   });
@@ -620,6 +677,25 @@ function setupTimers() {
   });
   document.getElementById("ferment-reset").addEventListener("click", () => {
     timers.ferment = resetFerment();
+    saveTimers();
+    renderTimers();
+  });
+
+  ovenStart.addEventListener("click", () => {
+    timers.oven = { ...startFerment(timers.oven, Date.now()), notify: "off" };
+    saveTimers();
+    renderTimers();
+    syncOvenNotifications(timers.oven);
+  });
+  ovenPause.addEventListener("click", () => {
+    timers.oven = { ...pauseFerment(timers.oven, Date.now()), notify: "off" };
+    stopOvenNotifications();
+    saveTimers();
+    renderTimers();
+  });
+  document.getElementById("oven-reset").addEventListener("click", () => {
+    timers.oven = { ...resetFerment(), notify: "off" };
+    stopOvenNotifications();
     saveTimers();
     renderTimers();
   });

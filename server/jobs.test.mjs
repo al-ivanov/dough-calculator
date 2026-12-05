@@ -36,6 +36,27 @@ test("cancel removes only that subscription", () => {
   assert.deepEqual(left.map((job) => job.subscription.endpoint), [second.endpoint]);
 });
 
+test("one phone can keep the proof reminder and both oven reminders", () => {
+  let jobs = accept([], first, 100, secret);
+  jobs = accept(jobs, first, 200, secret);
+  jobs = scheduleJob(jobs, first, 300, secret, "oven-45").jobs;
+  jobs = scheduleJob(jobs, first, 400, secret, "oven-60").jobs;
+  assert.deepEqual(
+    jobs.map((job) => [job.id, job.endsAt]),
+    [
+      ["proof", 200],
+      ["oven-45", 300],
+      ["oven-60", 400],
+    ],
+  );
+  const left = cancelJob(jobs, first.endpoint, secret, "oven-45");
+  assert.deepEqual(
+    left.map((job) => job.id),
+    ["proof", "oven-60"],
+  );
+  assert.equal(recordFailure(left, first.endpoint, "oven-60")[0].id, "proof");
+});
+
 test("a full list keeps existing reminders", () => {
   let jobs = [];
   for (let index = 0; index < 8; index += 1) {
@@ -49,16 +70,19 @@ test("a full list keeps existing reminders", () => {
   const refreshed = scheduleJob(jobs, jobs[0].subscription, 40, secret);
   assert.equal(refreshed.ok, true);
   assert.equal(refreshed.jobs.length, 8);
+  const oven = scheduleJob(jobs, jobs[0].subscription, 45, secret, "oven-45");
+  assert.equal(oven.ok, true);
+  assert.equal(oven.jobs.length, 9);
 });
 
 test("a reminder is dropped after repeated delivery failures", () => {
   let jobs = accept([], first, 100);
   for (let attempt = 1; attempt < MAX_PUSH_FAILURES; attempt += 1) {
-    jobs = recordFailure(jobs, first.endpoint);
+    jobs = recordFailure(jobs, first.endpoint, "proof");
     assert.equal(jobs.length, 1);
     assert.equal(jobs[0].failures, attempt);
   }
-  assert.equal(recordFailure(jobs, first.endpoint).length, 0);
+  assert.equal(recordFailure(jobs, first.endpoint, "proof").length, 0);
 });
 
 test("due jobs are the ones whose time has come", () => {

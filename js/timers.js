@@ -5,7 +5,33 @@ export function defaultTimers() {
     secret: null,
     proof: { hours: 2, endsAt: null, notify: "off" },
     ferment: { accumulatedMs: 0, startedAt: null, running: false },
+    oven: { accumulatedMs: 0, startedAt: null, running: false, notify: "off" },
   };
+}
+
+export const OVEN_MARKS = [
+  { id: "oven-45", at: 45 * 60 * 1000 },
+  { id: "oven-60", at: 60 * 60 * 1000 },
+];
+
+function stopwatch(raw) {
+  const accumulatedMs = Number.isFinite(raw?.accumulatedMs) && raw.accumulatedMs >= 0 ? raw.accumulatedMs : 0;
+  const running = raw?.running === true && Number.isFinite(raw?.startedAt);
+  return {
+    accumulatedMs,
+    startedAt: running ? raw.startedAt : null,
+    running,
+  };
+}
+
+export function ovenAlertTimes(timer, now) {
+  if (!timer?.running || timer.startedAt == null) return [];
+  const elapsed = fermentElapsed(timer, now);
+  const accumulated = timer.accumulatedMs || 0;
+  return OVEN_MARKS.filter((mark) => elapsed < mark.at).map((mark) => ({
+    id: mark.id,
+    endsAt: timer.startedAt + (mark.at - accumulated),
+  }));
 }
 
 export function isDeviceSecret(value) {
@@ -82,20 +108,13 @@ export function sanitizeTimers(raw) {
   const hours = PROOF_HOURS.includes(raw?.proof?.hours) ? raw.proof.hours : fallback.proof.hours;
   const endsAt = Number.isFinite(raw?.proof?.endsAt) ? raw.proof.endsAt : null;
   const notify = raw?.proof?.notify === "scheduled" || raw?.proof?.notify === "failed" ? raw.proof.notify : "off";
-  const accumulatedMs =
-    Number.isFinite(raw?.ferment?.accumulatedMs) && raw.ferment.accumulatedMs >= 0
-      ? raw.ferment.accumulatedMs
-      : 0;
-  const running = raw?.ferment?.running === true && Number.isFinite(raw?.ferment?.startedAt);
+  const ovenNotify = raw?.oven?.notify === "scheduled" || raw?.oven?.notify === "failed" ? raw.oven.notify : "off";
   return {
     secret: isDeviceSecret(raw?.secret) ? raw.secret : createDeviceSecret(),
     keepAwake: raw?.keepAwake === true,
     restoreWakeLock: raw?.restoreWakeLock === true,
     proof: { hours, endsAt, notify },
-    ferment: {
-      accumulatedMs,
-      startedAt: running ? raw.ferment.startedAt : null,
-      running,
-    },
+    ferment: stopwatch(raw?.ferment),
+    oven: { ...stopwatch(raw?.oven), notify: ovenNotify },
   };
 }

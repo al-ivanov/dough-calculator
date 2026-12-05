@@ -9,6 +9,7 @@ import {
   proofRemaining,
   resetFerment,
   isDeviceSecret,
+  ovenAlertTimes,
   sanitizeTimers,
   startFerment,
 } from "./timers.js";
@@ -63,6 +64,33 @@ test("sanitize keeps the same phone secret", () => {
   assert.equal(sanitizeTimers(timers).secret, timers.secret);
   const stored = "c".repeat(43);
   assert.equal(sanitizeTimers({ secret: stored }).secret, stored);
+});
+
+test("oven alerts follow the running stopwatch", () => {
+  const started = startFerment({ accumulatedMs: 0, startedAt: null, running: false }, 1_000);
+  const marks = ovenAlertTimes(started, 1_000);
+  assert.deepEqual(
+    marks.map((mark) => mark.id),
+    ["oven-45", "oven-60"],
+  );
+  assert.equal(marks[0].endsAt, 1_000 + 45 * 60 * 1000);
+  assert.equal(marks[1].endsAt, 1_000 + 60 * 60 * 1000);
+  const later = { ...started, accumulatedMs: 50 * 60 * 1000, startedAt: 9_000 };
+  assert.deepEqual(
+    ovenAlertTimes(later, 9_000).map((mark) => mark.id),
+    ["oven-60"],
+  );
+  assert.equal(ovenAlertTimes(later, 9_000)[0].endsAt, 9_000 + 10 * 60 * 1000);
+  assert.deepEqual(ovenAlertTimes({ ...started, running: false, startedAt: null }, 9_000), []);
+});
+
+test("sanitize keeps the oven stopwatch", () => {
+  const timers = sanitizeTimers({
+    oven: { accumulatedMs: 1000, startedAt: 50, running: true, notify: "scheduled" },
+  });
+  assert.equal(timers.oven.running, true);
+  assert.equal(timers.oven.notify, "scheduled");
+  assert.equal(sanitizeTimers({ oven: { notify: "later" } }).oven.notify, "off");
 });
 
 test("sanitize drops a pause that was stored as running", () => {
