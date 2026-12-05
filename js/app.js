@@ -55,6 +55,7 @@ const decimalFormat = new Intl.NumberFormat("ru-RU", {
 const diameterInput = document.getElementById("diameter");
 const countInput = document.getElementById("count");
 const glutenInput = document.getElementById("gluten");
+const miniInput = document.getElementById("mini");
 const chips = [...document.querySelectorAll("#diameter-chips button")];
 const thicknessInputs = [...document.querySelectorAll('input[name="thickness"]')];
 const stepsToggle = document.getElementById("steps-toggle");
@@ -103,6 +104,7 @@ function sanitize(raw) {
     count: clamp(Number.isFinite(count) ? count : 4, COUNT_MIN, COUNT_MAX),
     thickness,
     glutenFree: raw?.glutenFree === true,
+    mini: raw?.mini === true,
   };
 }
 
@@ -130,6 +132,7 @@ function readForm() {
     count: countInput.value,
     thickness: selected ? selected.value : "regular",
     glutenFree: glutenInput.checked,
+    mini: miniInput.checked,
   });
 }
 
@@ -137,6 +140,7 @@ function applySettings(state) {
   diameterInput.value = String(state.diameterCm);
   countInput.value = String(state.count);
   glutenInput.checked = state.glutenFree;
+  miniInput.checked = state.mini;
   for (const input of thicknessInputs) {
     input.checked = input.value === state.thickness;
   }
@@ -180,10 +184,21 @@ function ingredientsFor(result) {
 
 function summaryLine(state) {
   const balls = plural(state.count, "шарик", "шарика", "шариков");
-  return `${state.count} ${balls} · ${formatNumber(state.diameterCm, 0)} см · ${THICKNESS_LABEL[state.thickness]}`;
+  const base = `${state.count} ${balls} · ${formatNumber(state.diameterCm, 0)} см · ${THICKNESS_LABEL[state.thickness]}`;
+  return state.mini ? `${base} · мини` : base;
 }
 
 function tipFor(state, result) {
+  if (state.mini) {
+    const bake = "Уложите тесто в металлическую форму для кексов и пеките при 260 °C 12–15 минут.";
+    if (state.glutenFree) {
+      return {
+        title: "Мини-пицца",
+        text: `Безглютеновое тесто липкое. Смажьте руки маслом, прежде чем формовать шарики. ${bake}`,
+      };
+    }
+    return { title: "Мини-пицца", text: bake };
+  }
   if (state.glutenFree) {
     return {
       title: "Без глютена",
@@ -233,6 +248,7 @@ function recipeText(state, result, items, steps) {
     ...items.map((item) => `${item.name}: ${formatNumber(item.amount, item.digits)} г`),
     "",
     `Гидратация: ${result.hydrationPercent}%`,
+    ...(state.mini ? ["", "Мини-пицца: форма для кексов, 260 °C, 12–15 минут."] : []),
     "",
     "Как замесить",
     ...steps.map((step, index) => `${index + 1}. ${step}`),
@@ -404,6 +420,7 @@ function setupInstall() {
 diameterInput.addEventListener("input", onEdit);
 countInput.addEventListener("input", onEdit);
 glutenInput.addEventListener("change", onEdit);
+miniInput.addEventListener("change", onEdit);
 for (const input of thicknessInputs) input.addEventListener("change", onEdit);
 for (const chip of chips) {
   chip.addEventListener("click", () => {
